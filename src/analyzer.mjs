@@ -20,8 +20,19 @@ export function normalizeToolsInput(input) {
 
 export function analyzeTools(input, options = {}) {
   const tools = normalizeToolsInput(input);
-  const contextWindow = Number(options.contextWindow) || 200000;
-  const monsterThreshold = Number(options.monsterThreshold) || 1000;
+  if (tools.length > 2000) {
+    throw new Error("Too many tools: maximum 2000 tools per request");
+  }
+  const cw = options.contextWindow === undefined ? 200000 : Number(options.contextWindow);
+  if (!Number.isFinite(cw) || cw <= 0) {
+    throw new Error("Invalid contextWindow: must be a positive number");
+  }
+  const contextWindow = cw;
+  const mt = options.monsterThreshold === undefined ? 1000 : Number(options.monsterThreshold);
+  if (!Number.isFinite(mt) || mt <= 0) {
+    throw new Error("Invalid monsterThreshold: must be a positive number");
+  }
+  const monsterThreshold = mt;
 
   const perTool = tools.map((tool) => {
     const name = String(tool?.name || "unnamed_tool");
@@ -88,7 +99,11 @@ export function analyzeTools(input, options = {}) {
 }
 
 export function trimToolsToBudget(input, options = {}) {
-  const budget = Number(options.budget) || 4000;
+  const b = options.budget === undefined ? 4000 : Number(options.budget);
+  if (!Number.isFinite(b) || b < 0) {
+    throw new Error("Invalid budget: must be a non-negative number");
+  }
+  const budget = b;
   const keepNames = new Set(Array.isArray(options.keep) ? options.keep : []);
   const analysis = analyzeTools(input, options);
 
