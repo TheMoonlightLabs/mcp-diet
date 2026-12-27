@@ -14,8 +14,19 @@ function normalizeToolsInput(input) {
 
 function analyzeTools(input, options = {}) {
   const tools = normalizeToolsInput(input);
-  const contextWindow = Number(options.contextWindow) || 200000;
-  const monsterThreshold = Number(options.monsterThreshold) || 1000;
+  if (tools.length > 2000) {
+    throw new Error("Too many tools: maximum 2000 tools per request");
+  }
+  const cw = options.contextWindow === undefined ? 200000 : Number(options.contextWindow);
+  if (!Number.isFinite(cw) || cw <= 0) {
+    throw new Error("Invalid contextWindow: must be a positive number");
+  }
+  const contextWindow = cw;
+  const mt = options.monsterThreshold === undefined ? 1000 : Number(options.monsterThreshold);
+  if (!Number.isFinite(mt) || mt <= 0) {
+    throw new Error("Invalid monsterThreshold: must be a positive number");
+  }
+  const monsterThreshold = mt;
 
   const perTool = tools.map((tool) => {
     const name = String(tool?.name || "unnamed_tool");
@@ -73,7 +84,11 @@ function analyzeTools(input, options = {}) {
 }
 
 function trimToolsToBudget(input, options = {}) {
-  const budget = Number(options.budget) || 4000;
+  const b = options.budget === undefined ? 4000 : Number(options.budget);
+  if (!Number.isFinite(b) || b < 0) {
+    throw new Error("Invalid budget: must be a non-negative number");
+  }
+  const budget = b;
   const keepNames = new Set(Array.isArray(options.keep) ? options.keep : []);
   const analysis = analyzeTools(input, options);
   const sorted = [...analysis.tools].sort((a, b) => {
@@ -180,19 +195,31 @@ export default {
     if (request.method === "GET" && url.pathname === "/health") {
       return jsonRes({ ok: true, service: "mcp-diet", version: "0.1.0" });
     }
-    if (request.method === "POST" && url.pathname === "/api/audit") {
-      try {
-        const body = await request.json();
-        const report = analyzeTools(body, { contextWindow: body?.contextWindow });
-        const report_sha256 = await sha256Hex(report);
-        return jsonRes({ ok: true, ...report, report_sha256 });
-      } catch (err) {
-        return jsonRes({ ok: false, error: err.message }, 400);
+    if (request.method === "POST" && (url.pathname === "/api/audit" || url.pathname === "/api/trim")) {
+      const contentLen = Number(request.headers.get("content-length") || 0);
+      if (contentLen > 1048576) {
+        return jsonRes({ ok: false, error: "Payload too large (max 1 MiB)" }, 413);
       }
-    }
-    if (request.method === "POST" && url.pathname === "/api/trim") {
+      const rawText = await request.text();
+      if (rawText.length > 1048576) {
+        return jsonRes({ ok: false, error: "Payload too large (max 1 MiB)" }, 413);
+      }
+      let body;
       try {
-        const body = await request.json();
+        body = JSON.parse(rawText);
+      } catch {
+        return jsonRes({ ok: false, error: "Invalid JSON body" }, 400);
+      }
+      if (url.pathname === "/api/audit") {
+        try {
+          const report = analyzeTools(body, { contextWindow: body?.contextWindow });
+          const report_sha256 = await sha256Hex(report);
+          return jsonRes({ ok: true, ...report, report_sha256 });
+        } catch (err) {
+          return jsonRes({ ok: false, error: err.message }, 400);
+        }
+      }
+      try {
         const result = trimToolsToBudget(body, { budget: body?.budget, keep: body?.keep });
         const report_sha256 = await sha256Hex(result);
         return jsonRes({ ok: true, ...result, report_sha256 });
